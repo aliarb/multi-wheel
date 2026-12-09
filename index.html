@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collaborative Balancing Wheels</title>
+<meta name="description" content="Two self-balancing wheels dock under a passive trolley or beam and become its wheels. Where they attach decides the vehicle they form, and configuration-aware limits keep the payload safe.">
+<meta property="og:title" content="Collaborative Configuration Control of Disembodied Balancing Wheels">
+<meta property="og:description" content="Two self-balancing wheels become the wheels of a passive object.">
+<meta property="og:image" content="static/images/fig_story.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+
+<header class="hero">
+  <h1 class="title">Collaborative Configuration Control of Disembodied Balancing Wheels for Cooperative Transport</h1>
+  <p class="authors"><a href="#">Aliasghar Arab</a> &nbsp;·&nbsp; <a href="#">Farshad Khorrami</a></p>
+  <p class="affil">New York University &nbsp;·&nbsp; The City College of New York</p>
+  <nav class="buttons">
+    <a class="btn disabled" title="Coming soon"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6z M14 2v6h6" fill="none" stroke="currentColor" stroke-width="2"/></svg>Paper (soon)</a>
+    <a class="btn" href="#video"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>Video</a>
+    <a class="btn disabled" title="Released with the paper"><svg viewBox="0 0 24 24"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>Code (soon)</a>
+  </nav>
+</header>
+
+<section class="teaser">
+  <video src="static/videos/side.mp4" autoplay muted loop playsinline></video>
+  <p class="caption">Two self-balancing wheels drive under a passive trolley, latch, lift it, carry it around a person as one differential-drive vehicle, set it down, and leave (MuJoCo).</p>
+</section>
+
+<main>
+
+<section id="tldr" class="block">
+  <h2>TL;DR</h2>
+  <p>Each x-wheel is a commercial one-wheel board with a black-box balance loop, augmented with a sliding mass and a reaction wheel. Two of them can dock under an object that has no motors, latch through lockable vertical joints, and lift it. <b>Where they attach decides the vehicle they form</b>: side by side they are a <b>differential drive</b> that is also one inverted pendulum; fore–aft with steerable joints they are a <b>dual-steering</b> vehicle that is stable in pitch but must steer each joint with reaction-wheel pulses against a breakaway torque that grows with the load. We give the stability and steering conditions of each layout and a controller that respects them.</p>
+  <div class="stats">
+    <div><span class="num">16 / 16</span><span class="lab">random-start missions delivered a 29.8 kg payload within 4 cm</span></div>
+    <div><span class="num">¼ stiffness</span><span class="lab">a 60 kg pipe still carried with gains scheduled from a quarter of its true stiffness</span></div>
+    <div><span class="num">65 kg</span><span class="lab">largest steerable box predicted; simulation boundary at 66 kg</span></div>
+  </div>
+  <img class="figure" src="static/images/fig_story.png" alt="Approach, dock and lift, carry, set down, leave">
+  <p class="caption">(a)–(e) one mission; bottom: each wheel on its own (blue), both as one vehicle (orange), and the barriers where each waits for the other. (f) With both fore–aft joints locked, the reaction wheels cannot turn the trolley, and the team aborts safely.</p>
+</section>
+
+<section id="video" class="block">
+  <h2>Video</h2>
+  <video class="figure" src="static/videos/overview.mp4" poster="static/images/poster_overview.jpg" controls preload="metadata" playsinline></video>
+  <p class="caption">Two-minute overview: unloaded pairs, the trolley in both layouts, random starts, set-down, and construction beams.</p>
+</section>
+
+<section id="method" class="block">
+  <h2>1. The attachment selects the mechanism</h2>
+  <p>With the casters lifted, the tires are the only ground contacts, and each latched wheel acts as a standard wheel: <em>fixed</em> if its joint is locked, <em>steered</em> if the joint is free and the reaction wheel turns it. Pick a layout and joint state to see the mechanism, its degrees of mobility <span class="m">\delta_m</span>, steerability <span class="m">\delta_s</span>, and maneuverability <span class="m">\delta_M=\delta_m+\delta_s</span>.</p>
+  <div class="widget" id="mech">
+    <div class="controls">
+      <div class="seg" id="mLayout"><button data-v="side" class="on">Side by side</button><button data-v="fore">Fore–aft</button><button data-v="one">One wheel</button></div>
+      <div class="seg" id="mJoints"><button data-v="0" class="on">Both locked</button><button data-v="1">One steered</button><button data-v="2">Both steered</button></div>
+      <div class="kv"><div><b id="kDm">2</b><span>δ<sub>m</sub></span></div><div><b id="kDs">0</b><span>δ<sub>s</sub></span></div><div><b id="kDM">2</b><span>δ<sub>M</sub></span></div><div><b id="kName" style="font-size:14px">differential drive</b><span>mechanism</span></div></div>
+      <div id="mMsg" class="msg"></div>
+    </div>
+    <div class="viz"><svg id="mSvg" viewBox="0 0 420 300"></svg></div>
+  </div>
+  <figure><video src="static/videos/pairs.mp4" autoplay muted loop playsinline></video><figcaption>Unloaded pairs drive half a rectangle alone, then attach. Side by side, every joint works as a differential drive; fore–aft, the rigid and pitch-hinge pairs leave the path at the first corner, while the yaw-hinge and ball-joint pairs turn (4.5× speed).</figcaption></figure>
+
+  <h2 style="margin-top:34px">2. The payload decides which wheel limits the team</h2>
+  <p>Lifted and quasi-static, the tire loads follow the lever rule along the dock line, and the tire's breakaway torque grows with its normal load, <span class="m">\tau_s(N)=\tau_{s0}N/(m_wg)</span>. A fore–aft joint can be steered only if <span class="m">\tau_s(N_i)\lt\tau_{\max}</span>. Move the box and its mass.</p>
+  <div class="widget" id="load">
+    <div class="controls">
+      <label>Box mass <span class="m">M_b</span> <output id="oMb"></output><input id="mb" type="range" min="0.5" max="120" step="0.5" value="20"></label>
+      <label>Box offset forward <output id="oOff"></output><input id="off" type="range" min="-0.4" max="0.4" step="0.01" value="0"></label>
+      <label>Reaction-wheel torque <span class="m">\tau_{\max}</span> <output id="oTm"></output><input id="tm" type="range" min="0.1" max="0.8" step="0.005" value="0.45"></label>
+      <div class="presets"><button data-p="20,0,0.45">nominal</button><button data-p="20,0.3,0.45">box 0.3 m forward</button><button data-p="20,0,0.123">hardware reaction wheel</button><button data-p="80,0,0.45">80 kg box</button></div>
+    </div>
+    <div class="viz"><svg id="lSvg" viewBox="0 0 420 210"></svg><div id="lMsg" class="msg"></div></div>
+  </div>
+  <p class="note">Trolley 9.8 kg, wheels 13.2 kg each, docks at ±0.4 m, unloaded breakaway 0.117 N·m, flywheel momentum limit 0.504 N·m·s, joint yaw inertia 0.40 kg·m², feasibility margin η = 0.9 (paper values).</p>
+
+  <h2 style="margin-top:34px">3. Side by side, the team is one inverted pendulum</h2>
+  <p>Both contacts lie on the axle line, so trolley, box, and wheel frames pitch together, and the two balance loops act on one pendulum. Its linearized pitch dynamics are stable if and only if <span class="m">2K_p(1+\chi)>\Sigma mgh</span> and <span class="m">K_d>0</span>. The stock gains, tuned for one wheel and a rider, lose this condition as the payload grows; the controller schedules <span class="m">K_p=\max(K_{p0},1.25\,\widehat{\Sigma mgh})</span>.</p>
+  <div class="widget" id="pitch">
+    <div class="controls">
+      <div class="seg" id="pCase"><button data-v="nom" class="on">29.8 kg trolley + box</button><button data-v="pipe">60 kg pipe</button></div>
+      <div class="seg" id="pGain"><button data-v="stock">Stock gains</button><button data-v="sched" class="on">Scheduled gains</button></div>
+      <label>Stiffness estimate <span class="m">\widehat{\Sigma mgh}/\Sigma mgh</span> <output id="oEst"></output><input id="est" type="range" min="0.2" max="1.5" step="0.01" value="1"></label>
+      <div class="presets"><button data-e="1">exact</button><button data-e="0.6667">1/1.5</button><button data-e="0.4">1/2.5</button><button data-e="0.25">1/4</button></div>
+    </div>
+    <div class="viz"><svg id="pSvg" viewBox="0 0 420 200"></svg><div id="pMsg" class="msg"></div></div>
+  </div>
+
+  <h2 style="margin-top:34px">4. Two wheels, one decision: barrier synchronization</h2>
+  <p>Each wheel runs its own hybrid automaton. The coupling transitions are barriers: a wheel advances only when both wheels meet the same completion guard, <span class="m">q_i^+=\mathrm{next}(q_i)</span> iff <span class="m">g_{q_i}(x_i)\wedge g_{q_i}(x_j)</span>. Nothing is lifted until both are docked, nothing drives until both joints are locked, and neither leaves until the payload rests on its own supports.</p>
+  <div class="widget" id="barrier">
+    <div class="lanes" id="lanes"></div>
+    <div class="depthctl" style="margin-top:10px"><button id="bPlay" class="act">Play a random start</button><span id="bTime" style="align-self:center;font-variant-numeric:tabular-nums;color:var(--muted)"></span></div>
+    <div id="bMsg" class="msg" style="margin-top:8px"></div>
+  </div>
+  <img class="figure" src="static/images/fig_architecture.png" alt="Controller architecture" style="max-width:640px;margin:10px auto">
+  <p class="caption" style="text-align:center">Controller: object analysis, configuration selection, collaboration, and manipulation; red is the abort path.</p>
+</section>
+
+<section id="math" class="block">
+  <h2>5. The math, one step at a time</h2>
+  <p>Each step below is in the paper; open a proof sketch to read it.</p>
+
+  <div class="step"><div class="sn">1</div><div class="sb">
+    <h3>A wheel yaws only through friction-gated pulses</h3>
+    <p>A reaction-wheel torque <span class="m">|\tau_r|\le\tau_{\max}</span> between flywheel and body gives</p>
+    <div class="mm">J_r\dot\omega_r=\tau_r,\qquad I_b\dot\omega_b=-\tau_r-\tau_f .</div>
+    <p>The tire sticks while <span class="m">|\tau_r|\le\tau_s</span> and slips with <span class="m">\tau_f=\tau_k\,\mathrm{sign}(\omega_b)</span> otherwise. Torsional friction scales with the normal load, <span class="m">\tau_s(N)=\tau_{s0}N/(m_wg)</span>, and the flywheel momentum is bounded by <span class="m">h_{\max}=J_r\omega_{\max}</span>, so a turn is a sequence of pulses.</p>
+  </div></div>
+
+  <div class="step"><div class="sn">2</div><div class="sb">
+    <h3>The layout and the locks define the mechanism</h3>
+    <table class="roles"><tr><td>One wheel</td><td>balancing unicycle, <span class="m">(\delta_m,\delta_s)=(2,0)</span></td></tr><tr><td>Side by side, locked</td><td>differential drive, <span class="m">(2,0)</span></td></tr><tr><td>Fore–aft, both locked</td><td>straight line only, <span class="m">(1,0)</span></td></tr><tr><td>Fore–aft, one steered</td><td>bicycle, <span class="m">(1,1)</span></td></tr><tr><td>Fore–aft, both steered</td><td>dual-steering, <span class="m">(1,2)</span>: the ICR can be placed anywhere</td></tr></table>
+    <p>Because a loaded wheel steers only by pulses, the dual-steering team steers at rest and locks both joints before driving; a turn of radius <span class="m">R_t</span> needs <span class="m">\delta_1=-\delta_2=\arctan(a/R_t)=21.8^\circ</span> for <span class="m">a=0.4</span> m, <span class="m">R_t=1</span> m.</p>
+  </div></div>
+
+  <div class="step"><div class="sn">3</div><div class="sb">
+    <h3>Every limit runs through the tire loads</h3>
+    <div class="mm">N_1=m_wg+M_pg\,\frac{c_\parallel-r_{2,\parallel}}{r_{1,\parallel}-r_{2,\parallel}},\qquad N_2=(2m_w+M_p)g-N_1,\qquad Q_i=N_i-m_wg .</div>
+    <p>Breakaway and hub-limited acceleration depend on <span class="m">N_i</span>, friction at a resting saddle on <span class="m">Q_i</span>; an off-center box changes which wheel limits the team.</p>
+  </div></div>
+
+  <div class="step"><div class="sn">4</div><div class="sb">
+    <h3>Differential layout: pitch stability needs gains that grow with the payload</h3>
+    <p><b>Proposition 1.</b> With <span class="m">\tau_h=K_p\theta+K_d\dot\theta</span> on both wheels, the linearized pitch dynamics of the differential assembly are asymptotically stable if and only if</p>
+    <div class="mm">2K_p(1+\chi)>\Sigma mgh\quad\text{and}\quad K_d>0,\qquad \chi=\frac{\Sigma mh}{RM'} .</div>
+    <details><summary>Proof sketch</summary><p>With axle position <span class="m">x</span>: <span class="m">M'\ddot x+\Sigma mh\,\ddot\theta=2\tau_h/R</span> and <span class="m">\Sigma mh\,\ddot x+J\ddot\theta-\Sigma mgh\,\theta=-2\tau_h</span>. Eliminating <span class="m">\ddot x</span> gives <span class="m">J_e\ddot\theta+2(1+\chi)K_d\dot\theta+(2(1+\chi)K_p-\Sigma mgh)\theta=0</span> with <span class="m">J_e=J-(\Sigma mh)^2/M'>0</span> by Cauchy–Schwarz; a second-order polynomial with positive leading coefficient is Hurwitz iff its other coefficients are positive.</p></details>
+    <p><b>Corollary 1.</b> With <span class="m">K_p\ge1.25\,\widehat{\Sigma mgh}</span>, stability holds for every true stiffness below <span class="m">2.5(1+\chi)\,\widehat{\Sigma mgh}</span>: underestimating the payload stiffness by less than a factor of 2.5 is sufficient. Leaning lowers one end of the deck, so the casters bound the lean at <span class="m">\theta_c=\arcsin(\Delta z/\ell_x)=2.29^\circ</span>, and with it the acceleration <span class="m">a_x=g\kappa\sin\theta</span>, <span class="m">\kappa=\chi/(1+\chi)</span>.</p>
+  </div></div>
+
+  <div class="step"><div class="sn">5</div><div class="sb">
+    <h3>Dual-steering layout: one pulse turns a bounded angle</h3>
+    <p><b>Proposition 2.</b> From rest with <span class="m">0\lt\tau_k\le\tau_s(N_i)\lt\tau_{\max}</span>, a full-torque pulse that transfers <span class="m">\Delta h</span>, followed by a coast to rest, turns the joint by</p>
+    <div class="mm">\Delta\delta(\Delta h,\tau_k)=\frac{\Delta h^2(\tau_{\max}-\tau_k)}{2I_i\,\tau_{\max}\,\tau_k}.</div>
+    <details><summary>Proof sketch</summary><p>A pulse of duration <span class="m">T=\Delta h/\tau_{\max}</span> accelerates the joint at <span class="m">(\tau_{\max}-\tau_k)/I_i</span>; the coast decelerates at <span class="m">\tau_k/I_i</span>; add the two angles. Spinning the flywheel down with the joint locked dumps its momentum into the trolley, whose yaw the tires hold.</p></details>
+    <p><b>Corollary 2 (actuator sizing).</b> A centered payload can be steered iff <span class="m">\tau_{\max}>\tau_{s0}(1+M_p/(2m_w))</span>, so the largest steerable payload is <span class="m">M_{p,\max}=2m_w(\eta\tau_{\max}/\tau_{s0}-1)</span>: 75 kg (η = 1) and 65 kg (η = 0.9) for the simulated wheel, but only 1.4 kg for the hardware reaction wheel. The differential layout needs no steering at all.</p>
+  </div></div>
+
+  <div class="step"><div class="sn">6</div><div class="sb">
+    <h3>Event-driven steering reaches the tolerance in finitely many pulses</h3>
+    <p>Each wheel runs pulse → coast → dump → done. A pulse ends when the predicted coast <span class="m">\dot\delta|\dot\delta|I_i/(2\hat\tau_k)</span> reaches the remaining error or the flywheel saturates; the friction estimate is refreshed from each coast.</p>
+    <p><b>Proposition 3.</b> Under constant friction per pulse, exact sensing and locking, an estimate within <span class="m">[1-\beta,1+\beta]</span> of the truth (<span class="m">\beta\lt1</span>), and tires that hold the trolley during a dump, each joint reaches <span class="m">|\delta_i-\delta_i^\star|\le\epsilon</span> within</p>
+    <div class="mm">n_p=1+\left\lceil |e_1|/d\right\rceil,\qquad d=\min\{\Delta_{\min},(1-\beta)\epsilon\},\qquad \Delta_{\min}=\Delta\delta(h_{\min},\tau_s(N_i)),</div>
+    <p>pulses, with at most one dump per pulse. Conversely, if <span class="m">\tau_{\max}\le\tau_s(N_i)</span>, no number of pulses moves the joint.</p>
+    <details><summary>Proof sketch</summary><p>A saturated pulse stores at least <span class="m">h_{\min}=J_r(\omega_{\rm hi}-0.35\,\omega_{\max})</span> and turns the joint by at least <span class="m">\Delta_{\min}</span>; a prediction-terminated pulse leaves a residual of at most <span class="m">\beta|e|</span>. So the error falls by at least <span class="m">d</span> per pulse while it exceeds <span class="m">\epsilon</span>. If <span class="m">\tau_{\max}\le\tau_s</span>, every admissible torque keeps the contact stuck.</p></details>
+  </div></div>
+
+  <div class="step"><div class="sn">7</div><div class="sb">
+    <h3>The configuration becomes limits, and the limits keep people safe</h3>
+    <p>Configuration selection is a feasibility filter: the differential layout needs Proposition 1 with scheduled gains and a positive lean margin; the dual-steering layout needs <span class="m">\tau_s(N_i)\lt\eta\tau_{\max}</span> on both wheels. The configuration then sets acceleration, speed, steering, and braking limits; a reference governor caps the speed at <span class="m">\sqrt{2a_{\rm brk}d_{\rm rem}}</span>, and a supervisory check brakes when the swept deck along the predicted braking distance <span class="m">\hat d=v^2/(2a_{\rm brk})+vT_\ell+d_0</span> would enter a person's keep-out disk. At set-down, once the casters carry load, the balance loop is replaced by a position hold so it cannot drive the trolley into the person.</p>
+  </div></div>
+</section>
+
+<section id="results" class="block">
+  <h2>6. Results</h2>
+  <p class="note">All results are MuJoCo simulation at a 2 ms step with 10 ms control. The simulated reaction wheel is 3.7× stronger than the hardware unit; Corollary 2 gives the size the hardware needs.</p>
+
+  <h3>6a. Trolley missions (29.8 kg)</h3>
+  <div class="tabs" id="mTabs"></div>
+  <figure class="tabvid"><video id="mVid" autoplay muted loop playsinline></video><figcaption id="mCap"></figcaption></figure>
+  <div class="tablewrap"><table class="res">
+    <tr><th>Configuration</th><th>Goal error</th><th>Clearance</th><th>Carry time (steer)</th><th>Energy</th><th>CoT</th><th>Max / RMS pitch</th></tr>
+    <tr><td>Differential</td><td>0.04 m, −4.5°</td><td>0.06 m</td><td>23 s (0)</td><td>34 J</td><td>2.9%</td><td>1.58° / 0.54°</td></tr>
+    <tr><td>Dual-steering</td><td>0.00 m, 0.7°</td><td>0.10 m</td><td>45 s (20)</td><td>44 J</td><td>3.7%</td><td>0.08° / 0.01°</td></tr>
+    <tr><td>&nbsp;&nbsp;box forward</td><td>0.03 m, 0.6°</td><td>0.10 m</td><td>46 s (21)</td><td>44 J</td><td>3.7%</td><td>0.32° / 0.29°</td></tr>
+    <tr><td>&nbsp;&nbsp;joints free</td><td>0.02 m, −0.3°</td><td>0.10 m</td><td>45 s (20)</td><td>50 J</td><td>4.2%</td><td>0.08° / 0.01°</td></tr>
+    <tr><td>&nbsp;&nbsp;resting</td><td>0.03 m, 2.0°</td><td>0.10 m</td><td>47 s (22)</td><td>46 J</td><td>3.9%</td><td>0.13° / 0.03°</td></tr>
+    <tr class="abort"><td>&nbsp;&nbsp;locked straight</td><td>abort</td><td>2.45 m</td><td>n/a</td><td>53 J</td><td>n/a</td><td>0.09° / 0.02°</td></tr>
+  </table></div>
+  <p class="caption">The differential pair is fastest and most efficient because it turns while driving; the dual-steering pair stops to steer before and after the arc but barely pitches. With the joints locked straight, full reaction-wheel torque turned the trolley by 0.0°, and the team set it down.</p>
+
+  <h3>6b. Random starts and the first barrier</h3>
+  <div class="pair">
+    <figure><video src="static/videos/entry_sides.mp4" autoplay muted loop playsinline></video><figcaption>Wheels enter from the sides.</figcaption></figure>
+    <figure><video src="static/videos/entry_ends.mp4" autoplay muted loop playsinline></video><figcaption>Wheels enter from opposite ends.</figcaption></figure>
+  </div>
+  <img class="figure" src="static/images/fig_traj.png" alt="Approach and trolley paths" style="max-width:640px;margin:8px auto">
+  <p class="caption">Wheels reached their docks 0.1–6.6 s apart; the barrier held the first until the second arrived. All 16 missions (32 random initial wheel poses) delivered the payload within 4 cm and 4.5°.</p>
+
+  <h3>6c. Construction beams</h3>
+  <div class="tabs" id="rTabs"></div>
+  <figure class="tabvid"><video id="rVid" autoplay muted loop playsinline></video><figcaption id="rCap"></figcaption></figure>
+  <img class="figure" src="static/images/fig_rod.png" alt="Beam docking and pipe pitch" style="max-width:640px;margin:8px auto">
+
+  <h3>6d. Stability and steering against payload</h3>
+  <div class="pair">
+    <figure><img src="static/images/fig_balance.png" alt="Pitch after a push versus box mass" style="width:100%"><figcaption>Stock gains lose pitch stiffness between 30 and 45 kg, as Proposition 1 predicts; scheduled gains stay below 0.7° up to 120 kg.</figcaption></figure>
+    <figure><img src="static/images/fig_dual_steering.png" alt="Dual-steering joint angles, flywheel, tire loads" style="width:100%"><figcaption>Dual-steering: joint angles, flywheel speed, and tire loads over a mission. Steering failed at 80 kg, where breakaway exceeds the reaction-wheel torque; the predicted boundary is 65 kg, the simulated one 66 kg.</figcaption></figure>
+  </div>
+
+  <h3>6e. When the conditions are ignored</h3>
+  <div class="pair">
+    <figure><video src="static/videos/nohold.mp4" autoplay muted loop playsinline></video><figcaption>Without the set-down hold, the balance loop drives the trolley into the person (clearance −0.15 m).</figcaption></figure>
+    <figure><video src="static/videos/hold.mp4" autoplay muted loop playsinline></video><figcaption>With the hold, the trolley moves 1.6 cm and the clearance stays at 0.05 m.</figcaption></figure>
+  </div>
+  <video class="figure" src="static/videos/failures.mp4" poster="static/images/poster_failures.jpg" controls preload="metadata" playsinline></video>
+  <p class="caption">A 60 kg pipe with single-wheel gains violates Proposition 1 and falls; with both joints locked straight, the reaction wheels saturate without turning the trolley, and the team sets it down.</p>
+</section>
+
+<section id="limits" class="block">
+  <h2>Limitations</h2>
+  <p>All results are in simulation, with payload geometry and mass supplied to the controller. The simulated reaction wheel is stronger than the hardware unit, the black-box balance loop is emulated by a model, the latch is ideal, and simulated torsional friction is regularized. Complete trolley missions used boxes up to 40 kg; load sweeps to 120 kg tested only balance and steering. The braking check is conservative only on straight segments, the person is static and known, and hardware experiments are the next step.</p>
+</section>
+
+<section id="bibtex" class="block">
+  <h2>BibTeX</h2>
+  <div class="bib"><button id="copyBib">Copy</button><pre id="bibText">@article{arab2026collaborative,
+  title  = {Collaborative Configuration Control of Disembodied Balancing
+            Wheels for Cooperative Transport},
+  author = {Arab, Aliasghar and Khorrami, Farshad},
+  year   = {2026}
+}</pre></div>
+</section>
+
+</main>
+
+<footer>This page is licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Layout inspired by the Nerfies project page.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="static/js/main.js"></script>
+</body>
+</html>
